@@ -1,8 +1,9 @@
-import { useState, useMemo } from 'react';
-import { motion } from 'framer-motion';
+import { useState, useMemo, useRef } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
 import {
   Check, X, Clock, FileImage, Search, Filter, ChevronDown,
   Send, MessageSquare, User, Calendar, Eye, ArrowLeft, ShieldCheck, AlertTriangle,
+  Upload, Plus, Image, Film,
 } from 'lucide-react';
 import { useContentStore } from '@/stores/useContentStore';
 import { useAuthStore } from '@/stores/useAuthStore';
@@ -21,14 +22,23 @@ const statusConfig: Record<ContentStatus, { label: string; color: string; bg: st
 };
 
 export default function ApprovalCenter() {
-  const { contents, filterStatus, setFilterStatus, searchQuery, setSearchQuery, firstReview, finalReview, removeViolation } = useContentStore();
+  const { contents, filterStatus, setFilterStatus, searchQuery, setSearchQuery, uploadContent, firstReview, finalReview, removeViolation } = useContentStore();
   const { currentUser } = useAuthStore();
   const [selected, setSelected] = useState<AdvertContent | null>(null);
   const [reviewText, setReviewText] = useState('');
+  const [showUpload, setShowUpload] = useState(false);
+  const [uploadTitle, setUploadTitle] = useState('');
+  const [uploadMediaType, setUploadMediaType] = useState<'image' | 'video'>('image');
+  const [uploadPreview, setUploadPreview] = useState('');
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const role: UserRole | undefined = currentUser?.role;
-  const canFirst = role === 'operator' || role === 'regulator';
-  const canFinal = role === 'regulator';
+  const isAdvertiser = role === 'advertiser';
+  const isOperator = role === 'operator';
+  const isRegulator = role === 'regulator';
+
+  const canFirstReview = isOperator;
+  const canFinalReview = isRegulator;
 
   const filtered = useMemo(() => {
     let list = [...contents];
@@ -37,7 +47,7 @@ export default function ApprovalCenter() {
       const q = searchQuery.toLowerCase();
       list = list.filter((c) => c.title.toLowerCase().includes(q) || c.advertiserName.toLowerCase().includes(q));
     }
-    return list.sort((a, b) => b.submitTime.getTime() - a.submitTime.getTime());
+    return list.sort((a, b) => new Date(b.submitTime).getTime() - new Date(a.submitTime).getTime());
   }, [contents, filterStatus, searchQuery]);
 
   const stats = useMemo(() => ({
@@ -51,13 +61,32 @@ export default function ApprovalCenter() {
   const doReview = (approved: boolean) => {
     if (!selected) return;
     const comments = reviewText || (approved ? '内容合规，审核通过' : '请调整后重新提交');
-    if (selected.status === 'pending' && canFirst) {
+    if (selected.status === 'pending' && canFirstReview) {
       firstReview(selected.id, approved, comments);
-    } else if (selected.status === 'approved_first' && canFinal) {
+    } else if (selected.status === 'approved_first' && canFinalReview) {
       finalReview(selected.id, approved, comments);
     }
     setReviewText('');
     setSelected(null);
+  };
+
+  const handleFileSelect = () => {
+    const seed = Date.now();
+    setUploadPreview(`https://picsum.photos/seed/${seed}/800/450`);
+  };
+
+  const handleUploadSubmit = () => {
+    if (!uploadTitle.trim()) return;
+    uploadContent({
+      title: uploadTitle.trim(),
+      mediaType: uploadMediaType,
+      mediaUrl: uploadPreview || `https://picsum.photos/seed/${Date.now()}/800/450`,
+      thumbnail: uploadPreview || `https://picsum.photos/seed/${Date.now()}/200/100`,
+    });
+    setUploadTitle('');
+    setUploadMediaType('image');
+    setUploadPreview('');
+    setShowUpload(false);
   };
 
   return (
@@ -78,16 +107,132 @@ export default function ApprovalCenter() {
             <FilterBtn active={filterStatus === 'approved_first'} onClick={() => setFilterStatus('approved_first')} label="待终审" count={stats.final} accent="cyan" />
             <FilterBtn active={filterStatus === 'rejected'} onClick={() => setFilterStatus('rejected')} label="已退回" count={stats.rejected} accent="red" />
           </div>
-          <div className="w-64 relative flex-shrink-0">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500" />
-            <input
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="搜索素材/广告商"
-              className="input-field pl-9 py-2 text-sm"
-            />
+          <div className="flex items-center gap-2">
+            <div className="w-64 relative flex-shrink-0">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500" />
+              <input
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="搜索素材/广告商"
+                className="input-field pl-9 py-2 text-sm"
+              />
+            </div>
+            {isAdvertiser && (
+              <button
+                onClick={() => setShowUpload(!showUpload)}
+                className="btn-primary flex items-center gap-1.5 flex-shrink-0"
+              >
+                <Plus className="w-4 h-4" />
+                提交素材
+              </button>
+            )}
           </div>
         </div>
+
+        <AnimatePresence>
+          {showUpload && isAdvertiser && (
+            <motion.div
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: 'auto', opacity: 1 }}
+              exit={{ height: 0, opacity: 0 }}
+              className="overflow-hidden"
+            >
+              <div className="glass-card p-5 space-y-4">
+                <div className="section-title">
+                  <Upload className="w-4 h-4" /> 提交新广告素材
+                </div>
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-3">
+                    <div>
+                      <label className="text-xs text-gray-400 mb-1 block">素材标题 *</label>
+                      <input
+                        value={uploadTitle}
+                        onChange={(e) => setUploadTitle(e.target.value)}
+                        placeholder="请输入广告素材标题"
+                        className="input-field text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs text-gray-400 mb-1 block">素材类型</label>
+                      <div className="flex gap-2">
+                        <button
+                          onClick={() => setUploadMediaType('image')}
+                          className={`flex-1 py-2 rounded-lg text-sm transition-all flex items-center justify-center gap-2 border ${
+                            uploadMediaType === 'image'
+                              ? 'bg-tech-cyan/15 text-tech-cyan border-tech-cyan/40'
+                              : 'text-gray-400 hover:text-white hover:bg-white/5 border-white/10'
+                          }`}
+                        >
+                          <Image className="w-4 h-4" /> 图片
+                        </button>
+                        <button
+                          onClick={() => setUploadMediaType('video')}
+                          className={`flex-1 py-2 rounded-lg text-sm transition-all flex items-center justify-center gap-2 border ${
+                            uploadMediaType === 'video'
+                              ? 'bg-tech-cyan/15 text-tech-cyan border-tech-cyan/40'
+                              : 'text-gray-400 hover:text-white hover:bg-white/5 border-white/10'
+                          }`}
+                        >
+                          <Film className="w-4 h-4" /> 视频
+                        </button>
+                      </div>
+                    </div>
+                    <div>
+                      <label className="text-xs text-gray-400 mb-1 block">选择素材文件</label>
+                      <input
+                        ref={fileInputRef}
+                        type="file"
+                        accept={uploadMediaType === 'image' ? 'image/*' : 'video/*'}
+                        onChange={handleFileSelect}
+                        className="hidden"
+                      />
+                      <button
+                        onClick={() => fileInputRef.current?.click()}
+                        className="w-full py-3 rounded-lg border border-dashed border-tech-cyan/30 text-gray-400 hover:text-tech-cyan hover:border-tech-cyan/60 transition-all flex items-center justify-center gap-2 text-sm"
+                      >
+                        <Upload className="w-4 h-4" />
+                        {uploadPreview ? '已选择文件（点击重新选择）' : '点击选择图片或视频文件'}
+                      </button>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="text-xs text-gray-400 mb-1 block">素材预览</label>
+                    <div
+                      className="aspect-video rounded-xl border border-white/10 overflow-hidden flex items-center justify-center"
+                      style={{
+                        background: uploadPreview
+                          ? `url(${uploadPreview}) center/cover`
+                          : 'linear-gradient(135deg, #0D2137, #1E3A5F)',
+                      }}
+                    >
+                      {!uploadPreview && (
+                        <div className="text-center">
+                          <FileImage className="w-12 h-12 text-tech-cyan/30 mx-auto mb-2" />
+                          <p className="text-xs text-gray-500">选择文件后在此预览</p>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+                <div className="flex gap-2 justify-end pt-2">
+                  <button onClick={() => setShowUpload(false)} className="px-4 py-2 rounded-lg text-sm text-gray-400 hover:text-white hover:bg-white/5 border border-white/10 transition-all">
+                    取消
+                  </button>
+                  <button
+                    onClick={handleUploadSubmit}
+                    disabled={!uploadTitle.trim()}
+                    className="btn-primary flex items-center gap-1.5 disabled:opacity-40"
+                  >
+                    <Send className="w-4 h-4" /> 提交至待初审
+                  </button>
+                </div>
+                <p className="text-[10px] text-gray-500">
+                  提交后将进入运营公司初审 → 城管部门终审流程，审核通过后自动分配播放时段
+                </p>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         <div className="flex-1 grid grid-cols-5 gap-4 min-h-0">
           <div className="col-span-3 glass-card overflow-hidden flex flex-col">
@@ -214,21 +359,23 @@ export default function ApprovalCenter() {
                         comment={selected.finalReview.comments}
                       />
                     )}
-                    {!selected.firstReview && selected.status === 'pending' && canFirst && (
+                    {!selected.firstReview && selected.status === 'pending' && (
                       <TimelineNode title="等待运营公司初审" pending />
                     )}
-                    {selected.status === 'approved_first' && canFinal && (
+                    {selected.status === 'approved_first' && !selected.finalReview && (
                       <TimelineNode title="等待城管部门终审" pending />
                     )}
                   </div>
                 </div>
 
-                {((selected.status === 'pending' && canFirst) || (selected.status === 'approved_first' && canFinal)) && (
+                {selected.status === 'pending' && canFirstReview && (
                   <div className="pt-3 border-t border-white/5 space-y-3">
+                    <div className="flex items-center gap-2 text-xs text-heat-yellow">
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                      当前为运营初审阶段 — 仅运营公司可操作
+                    </div>
                     <div>
-                      <label className="text-xs text-gray-400 mb-1 block">
-                        {selected.status === 'pending' ? '初审意见' : '终审意见'}
-                      </label>
+                      <label className="text-xs text-gray-400 mb-1 block">初审意见</label>
                       <textarea
                         value={reviewText}
                         onChange={(e) => setReviewText(e.target.value)}
@@ -242,13 +389,52 @@ export default function ApprovalCenter() {
                         <X className="w-4 h-4" /> 退回
                       </button>
                       <button onClick={() => doReview(true)} className="btn-primary text-sm py-2 flex items-center justify-center gap-1.5">
-                        <Check className="w-4 h-4" /> 通过
+                        <Check className="w-4 h-4" /> 初审通过
                       </button>
                     </div>
                   </div>
                 )}
 
-                {role === 'regulator' && (selected.status === 'playing' || selected.status === 'approved_final') && (
+                {selected.status === 'approved_first' && canFinalReview && (
+                  <div className="pt-3 border-t border-white/5 space-y-3">
+                    <div className="flex items-center gap-2 text-xs text-tech-cyan">
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                      当前为城管终审阶段 — 仅城管部门可操作
+                    </div>
+                    <div>
+                      <label className="text-xs text-gray-400 mb-1 block">终审意见</label>
+                      <textarea
+                        value={reviewText}
+                        onChange={(e) => setReviewText(e.target.value)}
+                        rows={3}
+                        className="input-field resize-none text-sm"
+                        placeholder="请输入审核意见（可选）"
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button onClick={() => doReview(false)} className="btn-danger text-sm py-2 flex items-center justify-center gap-1.5">
+                        <X className="w-4 h-4" /> 退回
+                      </button>
+                      <button onClick={() => doReview(true)} className="btn-primary text-sm py-2 flex items-center justify-center gap-1.5">
+                        <Check className="w-4 h-4" /> 终审通过
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {selected.status === 'pending' && !canFirstReview && (
+                  <div className="p-3 rounded-lg bg-space-3/40 border border-white/10 text-xs text-gray-400 text-center">
+                    {isRegulator ? '此素材待运营公司初审，城管部门不可代为初审' : '此素材待运营公司初审'}
+                  </div>
+                )}
+
+                {selected.status === 'approved_first' && !canFinalReview && (
+                  <div className="p-3 rounded-lg bg-space-3/40 border border-white/10 text-xs text-gray-400 text-center">
+                    {isOperator ? '此素材待城管部门终审，运营公司不可代为终审' : '此素材待城管部门终审'}
+                  </div>
+                )}
+
+                {isRegulator && (selected.status === 'playing' || selected.status === 'approved_final') && (
                   <button
                     onClick={() => { removeViolation(selected.id, '监管中心判定内容违规，强制下架'); setSelected(null); }}
                     className="btn-danger w-full text-sm flex items-center justify-center gap-1.5"
@@ -262,7 +448,7 @@ export default function ApprovalCenter() {
                 <div className="w-16 h-16 rounded-full bg-tech-cyan/5 flex items-center justify-center border border-tech-cyan/10">
                   <ChevronDown className="w-8 h-8 text-tech-cyan/40" />
                 </div>
-                <p>从左侧选择素材进行审核</p>
+                <p>从左侧选择素材查看详情</p>
               </div>
             )}
           </div>

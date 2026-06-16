@@ -1,14 +1,15 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   AlertTriangle, ShieldAlert, Bell, Eye, Check, X, Search, Filter,
-  Clock, MapPin, FileText, Activity, Shield, AlertCircle, Zap, Ban,
+  Clock, MapPin, FileText, Activity, Shield, AlertCircle, Zap, Ban, Wrench,
 } from 'lucide-react';
 import { useContentStore } from '@/stores/useContentStore';
 import { useWorkOrderStore } from '@/stores/useWorkOrderStore';
 import { useSceneStore } from '@/stores/useSceneStore';
+import { useContractStore } from '@/stores/useContractStore';
 import type { AdvertContent, WorkOrder } from '@/types';
-import { format } from 'date-fns';
+import { format, differenceInDays } from 'date-fns';
 import { zhCN } from 'date-fns/locale';
 import PageShell from '@/components/PageShell';
 import ReactECharts from 'echarts-for-react';
@@ -23,54 +24,96 @@ type AlertItem = {
   handled: boolean;
   relatedId?: string;
   relatedName?: string;
+  workOrderId?: string;
 };
 
 export default function MonitorCenter() {
   const { contents, removeViolation } = useContentStore();
-  const { workOrders } = useWorkOrderStore();
+  const { workOrders, createRepairOrder, createRectifyOrder, assignOrder } = useWorkOrderStore();
   const { billboards } = useSceneStore();
-  const [alerts, setAlerts] = useState<AlertItem[]>(() => {
+  const { contracts, checkExpirations } = useContractStore();
+  const [filterLevel, setFilterLevel] = useState<string>('all');
+  const [search, setSearch] = useState('');
+
+  const alerts: AlertItem[] = useMemo(() => {
     const list: AlertItem[] = [];
-    billboards.filter((b) => b.status === 'fault').forEach((b, i) =>
+
+    billboards.filter((b) => b.status === 'fault').forEach((b) => {
+      const existingOrder = workOrders.find(w => w.billboardId === b.id && w.type === 'repair' && w.status !== 'completed' && w.status !== 'cancelled');
       list.push({
-        id: `fault-${i}`, type: 'fault', level: 'urgent',
+        id: `fault-${b.id}`,
+        type: 'fault',
+        level: 'urgent',
         title: `${b.name} 设备故障告警`,
-        description: '心跳检测失败超过30分钟，已自动生成维修工单',
+        description: existingOrder
+          ? `已自动生成维修工单 (${existingOrder.status === 'assigned' ? `已派单: ${existingOrder.assigneeName}` : existingOrder.status === 'processing' ? '处理中' : '待派单'})`
+          : '心跳检测失败超过30分钟，待生成维修工单',
         time: new Date(Date.now() - Math.random() * 3600_000),
-        handled: false, relatedId: b.id, relatedName: b.name,
-      }),
-    );
-    contents.filter((c) => c.status === 'playing' && Math.random() > 0.8).forEach((c, i) =>
+        handled: !!existingOrder,
+        relatedId: b.id,
+        relatedName: b.name,
+        workOrderId: existingOrder?.id,
+      });
+    });
+
+    contents.filter((c) => c.status === 'playing' && Math.random() > 0.8).forEach((c) =>
       list.push({
-        id: `viol-${i}`, type: 'violation', level: 'high',
+        id: `viol-${c.id}`,
+        type: 'violation',
+        level: 'high',
         title: `内容违规预警: ${c.title}`,
         description: 'AI检测到疑似违规内容，建议立即人工审核',
         time: new Date(Date.now() - Math.random() * 7200_000),
-        handled: false, relatedId: c.id, relatedName: c.title,
+        handled: false,
+        relatedId: c.id,
+        relatedName: c.title,
       }),
     );
-    workOrders.filter((w) => w.status === 'created' && w.priority === 'urgent').forEach((w, i) =>
+
+    const { needRenewal, expired } = checkExpirations();
+    needRenewal.forEach((c) =>
       list.push({
-        id: `wo-${i}`, type: 'fault', level: 'urgent',
-        title: `紧急工单: ${w.title}`,
-        description: w.description,
-        time: w.createdTime,
-        handled: false, relatedId: w.id, relatedName: w.billboardName,
+        id: `expire-soon-${c.id}`,
+        type: 'expire',
+        level: 'medium',
+        title: `合同即将到期: ${c.billboardName}`,
+        description: `剩余 ${differenceInDays(new Date(c.endDate), new Date())} 天到期，到期后广告牌将自动停播`,
+        time: new Date(),
+        handled: false,
+        relatedId: c.id,
+        relatedName: c.billboardName,
       }),
     );
-    contents.filter((c) => c.status === 'pending').forEach((c, i) =>
+    expired.forEach((c) =>
       list.push({
-        id: `pend-${i}`, type: 'unreviewed', level: 'low',
+        id: `expired-${c.id}`,
+        type: 'expire',
+        level: 'urgent',
+        title: `合同已过期停播: ${c.billboardName}`,
+        description: `合同已过期 ${Math.abs(differenceInDays(new Date(c.endDate), new Date()))} 天，广告牌已自动停播`,
+        time: new Date(c.endDate),
+        handled: false,
+        relatedId: c.id,
+        relatedName: c.billboardName,
+      }),
+    );
+
+    contents.filter((c) => c.status === 'pending').forEach((c) =>
+      list.push({
+        id: `pend-${c.id}`,
+        type: 'unreviewed',
+        level: 'low',
         title: `待审核: ${c.title}`,
         description: `${c.advertiserName} 提交了新素材待初审`,
-        time: c.submitTime,
-        handled: false, relatedId: c.id, relatedName: c.title,
+        time: new Date(c.submitTime),
+        handled: false,
+        relatedId: c.id,
+        relatedName: c.title,
       }),
     );
+
     return list.sort((a, b) => b.time.getTime() - a.time.getTime());
-  });
-  const [filterLevel, setFilterLevel] = useState<string>('all');
-  const [search, setSearch] = useState('');
+  }, [billboards, contents, workOrders, checkExpirations]);
 
   const filtered = useMemo(() => {
     let list = alerts;
@@ -88,6 +131,36 @@ export default function MonitorCenter() {
     unreviewed: alerts.filter((a) => a.type === 'unreviewed').length,
     handled: alerts.filter((a) => a.handled).length,
   }), [alerts]);
+
+  const handleAutoRepair = useCallback((billboardId: string, billboardName: string, alertId: string) => {
+    const orderId = createRepairOrder(
+      billboardId,
+      billboardName,
+      `${billboardName} 故障维修`,
+      `设备心跳检测失败，系统自动生成维修工单`,
+      'urgent',
+    );
+    assignOrder(orderId, 'tech-1', '赵维修');
+  }, [createRepairOrder, assignOrder]);
+
+  const handleAutoRectify = useCallback((billboardId: string, billboardName: string, alertId: string) => {
+    createRectifyOrder(
+      billboardId,
+      billboardName,
+      `${billboardName} 巡检整改`,
+      `无人机巡检发现画面不完整，系统自动生成整改工单`,
+      'high',
+      {
+        flightTime: new Date(),
+        imageIntegrity: 65,
+        issues: ['屏幕局部黑屏', '画面显示不完整'],
+        photos: [
+          `https://picsum.photos/seed/drone1/400/225`,
+          `https://picsum.photos/seed/drone2/400/225`,
+        ],
+      },
+    );
+  }, [createRectifyOrder]);
 
   const trendOption = useMemo(() => ({
     backgroundColor: 'transparent',
@@ -131,11 +204,18 @@ export default function MonitorCenter() {
     }],
   }), [stats]);
 
-  const handleAlert = (id: string, action: 'handle' | 'remove', relatedId?: string, type?: string) => {
+  const handleAlert = (id: string, action: 'handle' | 'remove' | 'auto_repair' | 'auto_rectify', relatedId?: string, type?: string) => {
     if (action === 'remove' && relatedId && type === 'violation') {
       removeViolation(relatedId, '监管中心审核判定违规，强制下架');
     }
-    setAlerts((prev) => prev.map((a) => (a.id === id ? { ...a, handled: true } : a)));
+    if (action === 'auto_repair' && relatedId) {
+      const bb = billboards.find(b => b.id === relatedId);
+      if (bb) handleAutoRepair(relatedId, bb.name, id);
+    }
+    if (action === 'auto_rectify' && relatedId) {
+      const bb = billboards.find(b => b.id === relatedId);
+      if (bb) handleAutoRectify(relatedId, bb.name, id);
+    }
   };
 
   const levelStyles: any = {
@@ -211,6 +291,7 @@ export default function MonitorCenter() {
               {filtered.map((a, i) => {
                 const ls = levelStyles[a.level];
                 const IIcon = ls.icon;
+                const hasWorkOrder = !!a.workOrderId;
                 return (
                   <motion.div
                     key={a.id}
@@ -226,6 +307,7 @@ export default function MonitorCenter() {
                           <h4 className={`text-sm font-medium ${a.handled ? 'text-gray-400 line-through' : 'text-white'}`}>{a.title}</h4>
                           <span className={`chip text-[10px] ${ls.bg} ${ls.color} border ${ls.border}`}>{ls.label}</span>
                           {a.handled && <span className="chip text-[10px] bg-data-green/10 text-data-green border border-data-green/30"><Check className="w-3 h-3 mr-0.5" />已处置</span>}
+                          {hasWorkOrder && <span className="chip text-[10px] bg-tech-cyan/10 text-tech-cyan border border-tech-cyan/30"><Wrench className="w-3 h-3 mr-0.5" />已生成工单</span>}
                         </div>
                       </div>
                     </div>
@@ -239,6 +321,11 @@ export default function MonitorCenter() {
                           {a.type === 'violation' && (
                             <button onClick={() => handleAlert(a.id, 'remove', a.relatedId, a.type)} className="px-2 py-1 rounded text-[10px] bg-alert-red/10 text-alert-red border border-alert-red/30 hover:bg-alert-red/20 flex items-center gap-1">
                               <Ban className="w-3 h-3" /> 立即下架
+                            </button>
+                          )}
+                          {a.type === 'fault' && !hasWorkOrder && a.relatedId && (
+                            <button onClick={() => handleAlert(a.id, 'auto_repair', a.relatedId, a.type)} className="px-2 py-1 rounded text-[10px] bg-warn-orange/10 text-warn-orange border border-warn-orange/30 hover:bg-warn-orange/20 flex items-center gap-1">
+                              <Wrench className="w-3 h-3" /> 生成维修工单
                             </button>
                           )}
                           <button onClick={() => handleAlert(a.id, 'handle')} className="px-2 py-1 rounded text-[10px] bg-data-green/10 text-data-green border border-data-green/30 hover:bg-data-green/20 flex items-center gap-1">

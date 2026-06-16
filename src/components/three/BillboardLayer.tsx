@@ -4,6 +4,7 @@ import { Billboard, Html } from '@react-three/drei';
 import * as THREE from 'three';
 import type { Billboard as BillboardType } from '@/types';
 import { useSceneStore } from '@/stores/useSceneStore';
+import { useContractStore } from '@/stores/useContractStore';
 
 const priceColors = {
   1: '#1E88E5',
@@ -15,10 +16,11 @@ const priceColors = {
 
 interface Billboard3DProps {
   data: BillboardType;
+  contractExpired: boolean;
   onClick: () => void;
 }
 
-export function Billboard3D({ data, onClick }: Billboard3DProps) {
+export function Billboard3D({ data, contractExpired, onClick }: Billboard3DProps) {
   const groupRef = useRef<THREE.Group>(null);
   const frameRef = useRef<THREE.Mesh>(null);
   const screenRef = useRef<THREE.Mesh>(null);
@@ -29,14 +31,27 @@ export function Billboard3D({ data, onClick }: Billboard3DProps) {
   const isSelected = selectedBillboardId === data.id;
   const isHovered = hovered || hoveredBillboardId === data.id;
 
+  const effectiveStatus = contractExpired && data.status === 'online' ? 'contract_expired' : data.status;
+
   const statusColor = useMemo(() => {
-    switch (data.status) {
+    switch (effectiveStatus) {
       case 'online': return '#00E396';
       case 'fault': return '#FF3D57';
       case 'maintenance': return '#FFC107';
+      case 'contract_expired': return '#FF3D57';
       default: return '#64748B';
     }
-  }, [data.status]);
+  }, [effectiveStatus]);
+
+  const statusLabel = useMemo(() => {
+    switch (effectiveStatus) {
+      case 'online': return '在线';
+      case 'fault': return '故障';
+      case 'maintenance': return '维护';
+      case 'contract_expired': return '停播';
+      default: return '离线';
+    }
+  }, [effectiveStatus]);
 
   const displayColor = useMemo(() => {
     if (priceColorVisible) return priceColors[data.priceLevel];
@@ -83,37 +98,56 @@ export function Billboard3D({ data, onClick }: Billboard3DProps) {
     canvas.width = W;
     canvas.height = Math.max(H, 128);
     const ctx = canvas.getContext('2d')!;
-    
-    const grad = ctx.createLinearGradient(0, 0, W, canvas.height);
-    grad.addColorStop(0, '#0D2137');
-    grad.addColorStop(0.5, displayColor + '33');
-    grad.addColorStop(1, '#1E3A5F');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, W, canvas.height);
 
-    ctx.strokeStyle = displayColor;
-    ctx.lineWidth = 3;
-    ctx.strokeRect(0, 0, W, canvas.height);
+    if (contractExpired && data.status === 'online') {
+      ctx.fillStyle = '#1a0505';
+      ctx.fillRect(0, 0, W, canvas.height);
+      ctx.strokeStyle = '#FF3D57';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(0, 0, W, canvas.height);
+      ctx.fillStyle = '#FF3D57';
+      ctx.font = 'bold 20px "Noto Sans SC", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('合同过期', W / 2, canvas.height / 2 - 10);
+      ctx.font = '14px "Noto Sans SC", sans-serif';
+      ctx.fillStyle = '#FF3D5788';
+      ctx.fillText('已自动停播', W / 2, canvas.height / 2 + 15);
+      ctx.textAlign = 'left';
+      ctx.font = 'bold 16px "JetBrains Mono", monospace';
+      ctx.fillStyle = '#FF3D5788';
+      ctx.fillText(data.code, 12, canvas.height - 12);
+    } else {
+      const grad = ctx.createLinearGradient(0, 0, W, canvas.height);
+      grad.addColorStop(0, '#0D2137');
+      grad.addColorStop(0.5, displayColor + '33');
+      grad.addColorStop(1, '#1E3A5F');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, W, canvas.height);
 
-    ctx.fillStyle = '#FFFFFFCC';
-    ctx.font = 'bold 18px "Noto Sans SC", sans-serif';
-    ctx.fillText(data.currentContentTitle.slice(0, 8), 16, 32);
+      ctx.strokeStyle = displayColor;
+      ctx.lineWidth = 3;
+      ctx.strokeRect(0, 0, W, canvas.height);
 
-    ctx.fillStyle = displayColor;
-    ctx.font = 'bold 22px "JetBrains Mono", monospace';
-    ctx.fillText(data.code, 16, canvas.height - 20);
+      ctx.fillStyle = '#FFFFFFCC';
+      ctx.font = 'bold 18px "Noto Sans SC", sans-serif';
+      ctx.fillText(data.currentContentTitle.slice(0, 8), 16, 32);
 
-    const barW = W - 32;
-    ctx.fillStyle = 'rgba(255,255,255,0.1)';
-    ctx.fillRect(16, canvas.height - 48, barW, 6);
-    const progress = (data.dailyPlayCount % 200) / 200;
-    ctx.fillStyle = displayColor;
-    ctx.fillRect(16, canvas.height - 48, barW * progress, 6);
+      ctx.fillStyle = displayColor;
+      ctx.font = 'bold 22px "JetBrains Mono", monospace';
+      ctx.fillText(data.code, 16, canvas.height - 20);
+
+      const barW = W - 32;
+      ctx.fillStyle = 'rgba(255,255,255,0.1)';
+      ctx.fillRect(16, canvas.height - 48, barW, 6);
+      const progress = (data.dailyPlayCount % 200) / 200;
+      ctx.fillStyle = displayColor;
+      ctx.fillRect(16, canvas.height - 48, barW * progress, 6);
+    }
 
     const tex = new THREE.CanvasTexture(canvas);
     tex.needsUpdate = true;
     return tex;
-  }, [data.id, displayColor, data.code, data.currentContentTitle, data.dailyPlayCount]);
+  }, [data.id, displayColor, data.code, data.currentContentTitle, data.dailyPlayCount, contractExpired]);
 
   return (
     <group
@@ -188,7 +222,7 @@ export function Billboard3D({ data, onClick }: Billboard3DProps) {
                   border: `1px solid ${statusColor}55`,
                 }}
               >
-                {{ online: '在线', offline: '离线', fault: '故障', maintenance: '维护' }[data.status]}
+                {statusLabel}
               </span>
             </div>
             <div className="text-white text-sm font-medium mb-2">{data.name}</div>
@@ -224,10 +258,22 @@ interface BillboardLayerProps {
 
 export function BillboardLayer({ onSelect }: BillboardLayerProps) {
   const { billboards } = useSceneStore();
+  const { contracts } = useContractStore();
+
+  const expiredBillboardIds = useMemo(() => {
+    const ids = new Set<string>();
+    contracts.forEach(c => {
+      if (c.status === 'expired' || c.status === 'terminated') {
+        ids.add(c.billboardId);
+      }
+    });
+    return ids;
+  }, [contracts]);
+
   return (
     <group>
       {billboards.map((bb) => (
-        <Billboard3D key={bb.id} data={bb} onClick={() => onSelect(bb.id)} />
+        <Billboard3D key={bb.id} data={bb} contractExpired={expiredBillboardIds.has(bb.id)} onClick={() => onSelect(bb.id)} />
       ))}
     </group>
   );

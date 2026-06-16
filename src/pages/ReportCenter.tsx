@@ -171,7 +171,7 @@ export default function ReportCenter() {
               <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="搜索广告牌" className="input-field pl-9 py-2 text-sm" />
             </div>
           </div>
-          <button onClick={exportQuarterlyReport} className="btn-primary flex items-center gap-2">
+          <button onClick={() => exportQuarterlyReport(areaFilter)} className="btn-primary flex items-center gap-2">
             <Download className="w-4 h-4" /> 导出季度Excel报表
           </button>
         </div>

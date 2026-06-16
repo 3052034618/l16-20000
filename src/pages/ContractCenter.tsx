@@ -212,9 +212,19 @@ export default function ContractCenter() {
                       {isExpired && (
                         <div className="p-3 rounded-xl bg-alert-red/10 border border-alert-red/30 flex items-start gap-2">
                           <AlertCircle className="w-5 h-5 text-alert-red flex-shrink-0 mt-0.5" />
-                          <div>
-                            <div className="text-sm font-medium text-alert-red mb-0.5">合同已过期</div>
-                            <div className="text-xs text-gray-300">已自动停止该广告牌的相关播放，如需继续使用请联系运营方签订新合同。</div>
+                          <div className="flex-1">
+                            <div className="text-sm font-medium text-alert-red mb-0.5">合同已过期 · 关联广告牌已自动停播</div>
+                            <div className="text-xs text-gray-300 mb-3">该广告牌当前显示"合同过期·停播"状态，续签后将自动恢复播放。</div>
+                            {currentUser?.role !== 'regulator' && (
+                              <div className="flex gap-2">
+                                <button onClick={() => renewContract(selected.id, 365)} className="btn-primary text-xs py-1.5 flex-1 flex items-center justify-center gap-1">
+                                  <RefreshCw className="w-3.5 h-3.5" /> 续签1年恢复播放
+                                </button>
+                                <button onClick={() => renewContract(selected.id, 90)} className="btn-warn text-xs py-1.5 px-3 flex items-center justify-center gap-1">
+                                  续签3月
+                                </button>
+                              </div>
+                            )}
                           </div>
                         </div>
                       )}

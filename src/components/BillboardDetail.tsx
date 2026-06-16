@@ -22,12 +22,17 @@ export default function BillboardDetail({ billboard, onClose }: BillboardDetailP
     [contracts, billboard.id],
   );
 
-  const statusMap = {
+  const isContractExpired = contract?.status === 'expired' || contract?.status === 'terminated';
+  const effectiveStatus = isContractExpired && billboard.status === 'online' ? 'contract_expired' as any : billboard.status;
+
+  const statusMap: Record<string, { label: string; color: string; bg: string; border: string }> = {
     online: { label: '在线播放', color: 'text-data-green', bg: 'bg-data-green/10', border: 'border-data-green/40' },
     offline: { label: '离线', color: 'text-gray-400', bg: 'bg-gray-400/10', border: 'border-gray-500/40' },
     fault: { label: '故障告警', color: 'text-alert-red', bg: 'bg-alert-red/10', border: 'border-alert-red/40' },
     maintenance: { label: '维护中', color: 'text-heat-yellow', bg: 'bg-heat-yellow/10', border: 'border-heat-yellow/40' },
-  }[billboard.status];
+    contract_expired: { label: '合同过期·停播', color: 'text-alert-red', bg: 'bg-alert-red/10', border: 'border-alert-red/40' },
+  };
+  const currentStatus = statusMap[effectiveStatus] || statusMap.online;
 
   const playChartOption = useMemo(() => {
     const hours = Array.from({ length: 24 }, (_, i) => `${String(i).padStart(2, '0')}:00`);
@@ -141,8 +146,8 @@ export default function BillboardDetail({ billboard, onClose }: BillboardDetailP
               <div>
                 <div className="flex items-center gap-2 mb-1">
                   <span className="font-mono text-tech-cyan text-sm">{billboard.code}</span>
-                  <span className={`chip ${statusMap.bg} ${statusMap.color} border ${statusMap.border}`}>
-                    {statusMap.label}
+                  <span className={`chip ${currentStatus.bg} ${currentStatus.color} border ${currentStatus.border}`}>
+                    {currentStatus.label}
                   </span>
                 </div>
                 <h2 className="text-xl font-bold text-white">{billboard.name}</h2>
@@ -186,6 +191,13 @@ export default function BillboardDetail({ billboard, onClose }: BillboardDetailP
                 <Activity className="w-4 h-4" />
                 当前播放内容
               </div>
+              {isContractExpired ? (
+                <div className="p-4 rounded-xl bg-alert-red/5 border border-alert-red/20 text-center">
+                  <AlertTriangle className="w-8 h-8 text-alert-red mx-auto mb-2" />
+                  <div className="text-alert-red font-medium mb-1">合同已过期 · 已自动停播</div>
+                  <div className="text-xs text-gray-400">请续签合同后恢复播放</div>
+                </div>
+              ) : (
               <div className="flex gap-3">
                 <div
                   className="w-28 h-16 rounded-lg flex-shrink-0 flex items-center justify-center text-xs"
@@ -210,6 +222,7 @@ export default function BillboardDetail({ billboard, onClose }: BillboardDetailP
                   </div>
                 </div>
               </div>
+              )}
             </div>
 
             <div className="glass-card p-4">
