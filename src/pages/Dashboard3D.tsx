@@ -66,7 +66,7 @@ export default function Dashboard3D() {
     const activeBBs = billboards.filter(b => !isContractExpired(b.id));
     const online = activeBBs.filter((b) => b.status === 'online').length;
     const fault = billboards.filter((b) => b.status === 'fault').length;
-    const expiredStopped = billboards.filter(b => isContractExpired(b.id) && b.status === 'online').length;
+    const expiredStopped = billboards.filter(b => isContractExpired(b.id)).length;
     const pendingReview = contents.filter((c) => c.status === 'pending' || c.status === 'approved_first').length;
     const pendingOrders = workOrders.filter((w) => w.status !== 'completed').length;
     const totalPed = activeBBs.reduce((a, b) => a + b.realtimePedestrians, 0);
@@ -189,16 +189,21 @@ export default function Dashboard3D() {
               />
               {search && filteredBillboards.length > 0 && (
                 <div className="absolute top-full mt-1 w-full glass-card max-h-72 overflow-y-auto p-2">
-                  {filteredBillboards.slice(0, 8).map((b) => (
+                  {filteredBillboards.slice(0, 8).map((b) => {
+                    const expired = isContractExpired(b.id);
+                    return (
                     <button
                       key={b.id}
                       onClick={() => setSelectedBillboard(b.id)}
                       className="w-full text-left px-3 py-2 rounded-lg hover:bg-tech-cyan/10 text-sm transition-all flex items-center gap-2"
                     >
+                      <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${expired ? 'bg-warn-orange' : b.status === 'online' ? 'bg-data-green' : b.status === 'fault' ? 'bg-alert-red' : 'bg-gray-500'}`} />
                       <span className="font-mono text-tech-cyan text-xs">{b.code}</span>
                       <span className="text-white truncate">{b.name}</span>
+                      {expired && <span className="text-[10px] text-warn-orange ml-auto flex-shrink-0">停播</span>}
                     </button>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -351,7 +356,7 @@ export default function Dashboard3D() {
             </div>
             <div className="max-h-44 overflow-y-auto p-1.5 space-y-1">
               {billboards.slice(0, 12).map((b) => {
-                const expired = isContractExpired(b.id) && b.status === 'online';
+                const expired = isContractExpired(b.id);
                 return (
                 <button
                   key={b.id}

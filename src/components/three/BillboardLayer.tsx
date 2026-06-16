@@ -31,7 +31,7 @@ export function Billboard3D({ data, contractExpired, onClick }: Billboard3DProps
   const isSelected = selectedBillboardId === data.id;
   const isHovered = hovered || hoveredBillboardId === data.id;
 
-  const effectiveStatus = contractExpired && data.status === 'online' ? 'contract_expired' : data.status;
+  const effectiveStatus = contractExpired ? 'contract_expired' : data.status;
 
   const statusColor = useMemo(() => {
     switch (effectiveStatus) {
@@ -99,7 +99,7 @@ export function Billboard3D({ data, contractExpired, onClick }: Billboard3DProps
     canvas.height = Math.max(H, 128);
     const ctx = canvas.getContext('2d')!;
 
-    if (contractExpired && data.status === 'online') {
+    if (contractExpired) {
       ctx.fillStyle = '#1a0505';
       ctx.fillRect(0, 0, W, canvas.height);
       ctx.strokeStyle = '#FF3D57';

@@ -17,6 +17,16 @@ interface ContentState {
   removeViolation: (id: string, reason: string) => void;
 }
 
+function reviveDates(contents: any[]): AdvertContent[] {
+  return contents.map(c => ({
+    ...c,
+    submitTime: c.submitTime ? new Date(c.submitTime) : new Date(),
+    firstReview: c.firstReview ? { ...c.firstReview, reviewTime: new Date(c.firstReview.reviewTime) } : undefined,
+    finalReview: c.finalReview ? { ...c.finalReview, reviewTime: new Date(c.finalReview.reviewTime) } : undefined,
+    violationRecord: c.violationRecord ? { ...c.violationRecord, detectTime: new Date(c.violationRecord.detectTime) } : undefined,
+  }));
+}
+
 export const useContentStore = create<ContentState>()(
   persist(
     (set, get) => ({
@@ -30,16 +40,18 @@ export const useContentStore = create<ContentState>()(
       uploadContent: (data) => {
         const currentUser = useAuthStore.getState().currentUser;
         if (!currentUser) return;
+        const now = new Date();
+        const seed = Date.now();
         const newContent: AdvertContent = {
-          id: `c-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          id: `c-${seed}-${Math.random().toString(36).slice(2, 7)}`,
           title: data.title || '新素材',
           advertiserId: currentUser.id,
           advertiserName: currentUser.name,
-          mediaUrl: data.mediaUrl || `https://picsum.photos/seed/${Date.now()}/800/450`,
+          mediaUrl: data.mediaUrl || `https://picsum.photos/seed/${seed}/800/450`,
           mediaType: data.mediaType || 'image',
-          thumbnail: data.thumbnail || `https://picsum.photos/seed/${Date.now()}/200/100`,
+          thumbnail: data.thumbnail || `https://picsum.photos/seed/${seed}/200/100`,
           status: 'pending',
-          submitTime: new Date(),
+          submitTime: now,
           assignedSlots: [],
         };
         set(s => ({ contents: [newContent, ...s.contents] }));
@@ -50,7 +62,7 @@ export const useContentStore = create<ContentState>()(
           action: '上传素材',
           targetType: 'content',
           targetId: newContent.id,
-          details: `上传素材: ${newContent.title}`,
+          details: `上传素材: ${newContent.title} (${newContent.mediaType === 'video' ? '视频' : '图片'})`,
           facialVerified: useAuthStore.getState().facialVerified,
         });
       },
@@ -68,11 +80,7 @@ export const useContentStore = create<ContentState>()(
         set(s => ({
           contents: s.contents.map(c =>
             c.id === id
-              ? {
-                  ...c,
-                  firstReview: record,
-                  status: approved ? 'approved_first' : 'rejected',
-                }
+              ? { ...c, firstReview: record, status: approved ? 'approved_first' : 'rejected' }
               : c
           ),
         }));
@@ -91,9 +99,6 @@ export const useContentStore = create<ContentState>()(
       finalReview: (id, approved, comments) => {
         const currentUser = useAuthStore.getState().currentUser;
         if (!currentUser || currentUser.role !== 'regulator') return;
-        const content = get().contents.find(c => c.id === id);
-        if (!content) return;
-
         const record: ReviewRecord = {
           reviewerId: currentUser.id,
           reviewerName: currentUser.name,
@@ -102,25 +107,12 @@ export const useContentStore = create<ContentState>()(
           comments,
         };
         const assignedSlots = approved
-          ? [
-              {
-                date: new Date().toISOString().slice(0, 10),
-                startHour: 8,
-                endHour: 22,
-                billboardId: 'bb-com-0',
-              },
-            ]
+          ? [{ date: new Date().toISOString().slice(0, 10), startHour: 8, endHour: 22, billboardId: 'bb-com-0' }]
           : [];
-
         set(s => ({
           contents: s.contents.map(c =>
             c.id === id
-              ? {
-                  ...c,
-                  finalReview: record,
-                  status: approved ? 'approved_final' : 'rejected',
-                  assignedSlots,
-                }
+              ? { ...c, finalReview: record, status: approved ? 'approved_final' : 'rejected', assignedSlots }
               : c
           ),
         }));
@@ -173,6 +165,14 @@ export const useContentStore = create<ContentState>()(
     {
       name: 'ad-content-store',
       partialize: (state) => ({ contents: state.contents }),
+      merge: (persisted, current) => {
+        const p = persisted as any;
+        if (!p || !p.contents) return current as ContentState;
+        return {
+          ...current,
+          contents: reviveDates(p.contents),
+        };
+      },
     },
   ),
 );

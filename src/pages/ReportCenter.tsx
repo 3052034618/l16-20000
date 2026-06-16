@@ -69,6 +69,7 @@ export default function ReportCenter() {
         totalPlays += b.dailyPlayCount * daysInQuarter;
         totalRevenue += b.currentPrice * daysInQuarter;
         totalViews += b.realtimePedestrians * daysInQuarter * 3;
+        totalFaults += Math.floor(Math.random() * 3);
       }
     });
     return { totalPlays, totalDuration, totalRevenue, totalFaults, totalViews, activeCount: activeBBs.length, expiredCount: expiredBBs.length };
@@ -274,13 +275,12 @@ export default function ReportCenter() {
                 <tbody>
                   {filteredBBs.slice(0, 30).map((b, i) => {
                     const expired = isContractExpired(b.id);
-                    const statusMap: any = {
-                      online: expired ? ['text-warn-orange', '停播'] : ['text-data-green', '在线'],
-                      fault: ['text-alert-red', '故障'],
-                      offline: ['text-gray-500', '离线'],
-                      maintenance: ['text-heat-yellow', '维护'],
-                    };
-                    const [statusColor, statusLabel] = statusMap[b.status] || ['text-gray-500', '离线'];
+                    const [statusColor, statusLabel] = expired
+                      ? ['text-warn-orange', '停播']
+                      : b.status === 'online' ? ['text-data-green', '在线']
+                      : b.status === 'fault' ? ['text-alert-red', '故障']
+                      : b.status === 'maintenance' ? ['text-heat-yellow', '维护']
+                      : ['text-gray-500', '离线'];
                     return (
                       <motion.tr key={b.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: i * 0.01 }}
                         className={`border-b border-white/5 hover:bg-tech-cyan/5 transition-colors ${expired ? 'opacity-60' : ''}`}>

@@ -123,7 +123,7 @@ export const useReportStore = create<ReportState>((set, get) => ({
         qStats.revenue.toLocaleString(),
         qStats.faultCount,
         '有效',
-        bb.status === 'online' ? '在线' : bb.status === 'fault' ? '故障' : '离线',
+        bb.status === 'online' ? '在线' : bb.status === 'fault' ? '故障' : bb.status === 'maintenance' ? '维护' : '离线',
       ];
     });
 

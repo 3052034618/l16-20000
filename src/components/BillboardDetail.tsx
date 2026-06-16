@@ -23,7 +23,7 @@ export default function BillboardDetail({ billboard, onClose }: BillboardDetailP
   );
 
   const isContractExpired = contract?.status === 'expired' || contract?.status === 'terminated';
-  const effectiveStatus = isContractExpired && billboard.status === 'online' ? 'contract_expired' as any : billboard.status;
+  const effectiveStatus = isContractExpired ? 'contract_expired' as any : billboard.status;
 
   const statusMap: Record<string, { label: string; color: string; bg: string; border: string }> = {
     online: { label: '在线播放', color: 'text-data-green', bg: 'bg-data-green/10', border: 'border-data-green/40' },
