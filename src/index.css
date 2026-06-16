@@ -1,0 +1,92 @@
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@300;400;500;700&family=JetBrains+Mono:wght@400;500;700&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  font-family: "Noto Sans SC", system-ui, -apple-system, sans-serif;
+  line-height: 1.5;
+  font-weight: 400;
+  color-scheme: dark;
+  color: #E2E8F0;
+  background: #0A1628;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+html, body, #root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0A1628;
+}
+
+@layer components {
+  .glass-card {
+    @apply bg-space-2/70 backdrop-blur-xl border border-tech-cyan/20 rounded-xl;
+  }
+  .glass-card-hover {
+    @apply glass-card transition-all duration-300 hover:border-tech-cyan/50 hover:shadow-glow-cyan;
+  }
+  .btn-primary {
+    @apply px-4 py-2 bg-tech-cyan/20 border border-tech-cyan/50 text-tech-cyan rounded-lg font-medium
+           transition-all duration-300 hover:bg-tech-cyan/30 hover:shadow-glow-cyan hover:scale-[1.02]
+           active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:scale-100;
+  }
+  .btn-danger {
+    @apply px-4 py-2 bg-alert-red/20 border border-alert-red/50 text-alert-red rounded-lg font-medium
+           transition-all duration-300 hover:bg-alert-red/30 hover:shadow-glow-red;
+  }
+  .btn-warn {
+    @apply px-4 py-2 bg-warn-orange/20 border border-warn-orange/50 text-warn-orange rounded-lg font-medium
+           transition-all duration-300 hover:bg-warn-orange/30 hover:shadow-glow-orange;
+  }
+  .chip {
+    @apply inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium;
+  }
+  .stat-card {
+    @apply glass-card p-4 flex flex-col gap-1;
+  }
+  .divider-glow {
+    @apply h-px bg-gradient-to-r from-transparent via-tech-cyan/40 to-transparent my-3;
+  }
+  .section-title {
+    @apply text-sm font-semibold text-tech-cyan uppercase tracking-wider flex items-center gap-2;
+  }
+  .input-field {
+    @apply w-full px-3 py-2 bg-space-3/40 border border-tech-cyan/20 rounded-lg text-white
+           placeholder:text-gray-500 focus:outline-none focus:border-tech-cyan/60
+           focus:shadow-[0_0_0_3px_rgba(0,212,255,0.1)] transition-all;
+  }
+}
+
+/* 滚动条 */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(0,212,255,0.3); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(0,212,255,0.5); }
+
+/* 粒子背景 */
+.particles-bg {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at 20% 30%, rgba(0, 212, 255, 0.08) 0%, transparent 50%),
+    radial-gradient(circle at 80% 70%, rgba(255, 140, 0, 0.05) 0%, transparent 50%);
+  pointer-events: none;
+}
+
+.grid-overlay {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(0,212,255,0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0,212,255,0.04) 1px, transparent 1px);
+  background-size: 40px 40px;
+  pointer-events: none;
+}
