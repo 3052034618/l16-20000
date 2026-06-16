@@ -46,8 +46,12 @@ export default function MonitorCenter() {
         level: 'urgent',
         title: `${b.name} 设备故障告警`,
         description: existingOrder
-          ? `已自动生成维修工单 (${existingOrder.status === 'assigned' ? `已派单: ${existingOrder.assigneeName}` : existingOrder.status === 'processing' ? '处理中' : '待派单'})`
-          : '心跳检测失败超过30分钟，待生成维修工单',
+          ? existingOrder.status === 'assigned'
+            ? `已自动生成维修工单并派单给 ${existingOrder.assigneeName}（距现场${existingOrder.assigneeId === 'tech-1' ? '300m' : '800m+'}）`
+            : existingOrder.status === 'processing'
+            ? `维修工单处理中（${existingOrder.assigneeName}）`
+            : '维修工单已创建，等待派单'
+          : '心跳检测失败，正在自动生成维修工单…',
         time: new Date(Date.now() - Math.random() * 3600_000),
         handled: !!existingOrder,
         relatedId: b.id,
@@ -323,10 +327,10 @@ export default function MonitorCenter() {
                               <Ban className="w-3 h-3" /> 立即下架
                             </button>
                           )}
-                          {a.type === 'fault' && !hasWorkOrder && a.relatedId && (
-                            <button onClick={() => handleAlert(a.id, 'auto_repair', a.relatedId, a.type)} className="px-2 py-1 rounded text-[10px] bg-warn-orange/10 text-warn-orange border border-warn-orange/30 hover:bg-warn-orange/20 flex items-center gap-1">
-                              <Wrench className="w-3 h-3" /> 生成维修工单
-                            </button>
+                          {a.type === 'fault' && a.relatedId && (
+                            <span className="chip text-[10px] bg-tech-cyan/10 text-tech-cyan border border-tech-cyan/30 flex items-center gap-1">
+                              <Wrench className="w-3 h-3" /> 自动派单中
+                            </span>
                           )}
                           <button onClick={() => handleAlert(a.id, 'handle')} className="px-2 py-1 rounded text-[10px] bg-data-green/10 text-data-green border border-data-green/30 hover:bg-data-green/20 flex items-center gap-1">
                             <Check className="w-3 h-3" /> 标记处置

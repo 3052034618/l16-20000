@@ -17,7 +17,7 @@ interface ReportState {
   setSelectedYear: (y: number) => void;
   setSelectedArea: (a: string) => void;
   getStatsForBillboard: (id: string) => PlayStats | undefined;
-  exportQuarterlyReport: (areaFilter: string) => void;
+  exportQuarterlyReport: (areaFilter: string, searchQuery?: string) => void;
 }
 
 function getQuarterMonths(quarter: number): number[] {
@@ -41,7 +41,7 @@ function generateQuarterlyStats(stats: PlayStats | undefined, billboard: any, qu
   }
 
   const hourlyPlaysPerDay = stats.hourlyPlays.reduce((a, b) => a + b, 0);
-  const totalPlays = Math.floor(hourlyPlaysPerDay * daysInQuarter * (0.9 + Math.random() * 0.2));
+  const totalPlays = Math.floor(hourlyPlaysPerDay * daysInQuarter * (0.9 + quarter * 0.05));
   const totalDuration = totalPlays * 0.015 * 3600;
   const revenue = stats.revenue * (daysInQuarter / 30) * (0.9 + quarter * 0.05);
   const faultCount = stats.faultCount * quarter;
@@ -49,6 +49,8 @@ function generateQuarterlyStats(stats: PlayStats | undefined, billboard: any, qu
 
   return { totalPlays, totalDuration, revenue: Math.floor(revenue), faultCount: Math.min(faultCount, 15), estimatedViews: Math.floor(estimatedViews) };
 }
+
+const areaNameMap: Record<string, string> = { commercial: '商业区', mainroad: '主干道', community: '社区', center: '监管中心' };
 
 export const useReportStore = create<ReportState>((set, get) => ({
   playStats: mockPlayStats,
@@ -62,16 +64,22 @@ export const useReportStore = create<ReportState>((set, get) => ({
 
   getStatsForBillboard: (id) => get().playStats.find(s => s.billboardId === id),
 
-  exportQuarterlyReport: (areaFilter) => {
+  exportQuarterlyReport: (areaFilter, searchQuery = '') => {
     const currentUser = useAuthStore.getState().currentUser;
     if (!currentUser) return;
     const { selectedQuarter, selectedYear } = get();
     const billboards = useSceneStore.getState().billboards;
-    const { contracts, isContractExpired } = useContractStore.getState();
+    const { isContractExpired } = useContractStore.getState();
 
-    let filteredBBs = billboards;
+    let filteredBBs = [...billboards];
     if (areaFilter !== 'all') {
       filteredBBs = filteredBBs.filter(b => b.area === areaFilter);
+    }
+    if (searchQuery) {
+      const q = searchQuery.toLowerCase();
+      filteredBBs = filteredBBs.filter(b =>
+        b.code.toLowerCase().includes(q) || b.name.toLowerCase().includes(q)
+      );
     }
 
     const quarterMonths = getQuarterMonths(selectedQuarter);
@@ -92,7 +100,7 @@ export const useReportStore = create<ReportState>((set, get) => ({
         return [
           bb.code,
           bb.name,
-          { commercial: '商业区', mainroad: '主干道', community: '社区', center: '监管中心' }[bb.area],
+          areaNameMap[bb.area],
           bb.operatorName,
           '0（合同过期停播）',
           '0',
@@ -107,7 +115,7 @@ export const useReportStore = create<ReportState>((set, get) => ({
       return [
         bb.code,
         bb.name,
-        { commercial: '商业区', mainroad: '主干道', community: '社区', center: '监管中心' }[bb.area],
+        areaNameMap[bb.area],
         bb.operatorName,
         (qStats.totalDuration / 3600).toFixed(1),
         qStats.totalPlays.toLocaleString(),
@@ -143,7 +151,7 @@ export const useReportStore = create<ReportState>((set, get) => ({
 
     const ws = XLSX.utils.aoa_to_sheet([
       [`${selectedYear}年${quarterLabel} 户外广告投放季度报表`],
-      [`报表范围: ${areaFilter === 'all' ? '全部区域' : { commercial: '商业区', mainroad: '主干道', community: '社区', center: '监管中心' }[areaFilter] || '全部区域'}`],
+      [`报表范围: ${areaFilter === 'all' ? '全部区域' : areaNameMap[areaFilter] || '全部区域'}${searchQuery ? ` · 搜索: "${searchQuery}"` : ''}`],
       [`生成时间: ${new Date().toLocaleString()}`],
       [`说明: 合同过期停播的广告牌播放时长/次数/收入均计为0，不纳入有效投放统计`],
       [],
@@ -162,6 +170,12 @@ export const useReportStore = create<ReportState>((set, get) => ({
     const summaryData = [
       [`${selectedYear}年${quarterLabel} 汇总统计`, ''],
       [],
+      ['筛选条件', ''],
+      ['年份', `${selectedYear}`],
+      ['季度', `Q${selectedQuarter}`],
+      ['区域', areaFilter === 'all' ? '全部区域' : areaNameMap[areaFilter]],
+      ['搜索关键词', searchQuery || '无'],
+      [],
       ['基本统计', ''],
       ['广告牌总数', filteredBBs.length],
       ['有效投放数（合同有效）', activeBBs.length],
@@ -177,15 +191,15 @@ export const useReportStore = create<ReportState>((set, get) => ({
       [],
       ['区域分布', ''],
       ...['commercial', 'mainroad', 'community', 'center'].map(area => {
-        const areaBBs = activeBBs.filter(b => b.area === area);
-        const areaRev = areaBBs.reduce((sum, bb) => {
+        const areaActiveBBs = activeBBs.filter(b => b.area === area);
+        const areaRev = areaActiveBBs.reduce((sum, bb) => {
           const stats = get().playStats.find(s => s.billboardId === bb.id);
           const q = generateQuarterlyStats(stats, bb, selectedQuarter, selectedYear);
           return sum + q.revenue;
         }, 0);
         return [
-          { commercial: '商业区', mainroad: '主干道', community: '社区', center: '监管中心' }[area],
-          `${areaBBs.length}个 · ¥${areaRev.toLocaleString()}`,
+          areaNameMap[area],
+          `${areaActiveBBs.length}个 · ¥${areaRev.toLocaleString()}`,
         ];
       }),
     ];
@@ -193,10 +207,11 @@ export const useReportStore = create<ReportState>((set, get) => ({
     ws2['!cols'] = [{ wch: 30 }, { wch: 25 }];
     XLSX.utils.book_append_sheet(wb, ws2, '汇总统计');
 
-    const areaSuffix = areaFilter === 'all' ? '' : `_${{ commercial: '商业区', mainroad: '主干道', community: '社区', center: '监管中心' }[areaFilter]}`;
+    const areaSuffix = areaFilter === 'all' ? '' : `_${areaNameMap[areaFilter]}`;
+    const searchSuffix = searchQuery ? `_搜索${searchQuery}` : '';
     const excelBuffer = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
     const blob = new Blob([excelBuffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
-    saveAs(blob, `户外广告季度报表_${selectedYear}Q${selectedQuarter}${areaSuffix}.xlsx`);
+    saveAs(blob, `户外广告季度报表_${selectedYear}Q${selectedQuarter}${areaSuffix}${searchSuffix}.xlsx`);
 
     addLog({
       userId: currentUser.id,
@@ -204,7 +219,7 @@ export const useReportStore = create<ReportState>((set, get) => ({
       userRole: currentUser.role,
       action: '导出季度报表',
       targetType: 'report',
-      details: `${selectedYear}Q${selectedQuarter} ${areaFilter === 'all' ? '全部区域' : areaFilter} 报表导出`,
+      details: `${selectedYear}Q${selectedQuarter} ${areaFilter === 'all' ? '全部区域' : areaNameMap[areaFilter]}${searchQuery ? ` 搜索:${searchQuery}` : ''} 报表导出 (${filteredBBs.length}条)`,
       facialVerified: useAuthStore.getState().facialVerified,
     });
   },

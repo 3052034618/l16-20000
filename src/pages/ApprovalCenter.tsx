@@ -1,4 +1,4 @@
-import { useState, useMemo, useRef } from 'react';
+import { useState, useMemo, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Check, X, Clock, FileImage, Search, Filter, ChevronDown,
@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { useContentStore } from '@/stores/useContentStore';
 import { useAuthStore } from '@/stores/useAuthStore';
+import { useSearchParams } from 'react-router-dom';
 import type { AdvertContent, ContentStatus, UserRole } from '@/types';
 import { format } from 'date-fns';
 import { zhCN } from 'date-fns/locale';
@@ -24,6 +25,7 @@ const statusConfig: Record<ContentStatus, { label: string; color: string; bg: st
 export default function ApprovalCenter() {
   const { contents, filterStatus, setFilterStatus, searchQuery, setSearchQuery, uploadContent, firstReview, finalReview, removeViolation } = useContentStore();
   const { currentUser } = useAuthStore();
+  const [searchParams] = useSearchParams();
   const [selected, setSelected] = useState<AdvertContent | null>(null);
   const [reviewText, setReviewText] = useState('');
   const [showUpload, setShowUpload] = useState(false);
@@ -36,6 +38,12 @@ export default function ApprovalCenter() {
   const isAdvertiser = role === 'advertiser';
   const isOperator = role === 'operator';
   const isRegulator = role === 'regulator';
+
+  useEffect(() => {
+    if (searchParams.get('tab') === 'upload' && isAdvertiser) {
+      setShowUpload(true);
+    }
+  }, [searchParams, isAdvertiser]);
 
   const canFirstReview = isOperator;
   const canFinalReview = isRegulator;

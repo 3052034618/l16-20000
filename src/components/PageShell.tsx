@@ -1,12 +1,13 @@
 import { ReactNode } from 'react';
 import { motion } from 'framer-motion';
-import { Map, FileCheck, ClipboardList, FileSignature, AlertOctagon, BarChart2, LogOut, Activity, Users } from 'lucide-react';
+import { Map, FileCheck, ClipboardList, FileSignature, AlertOctagon, BarChart2, LogOut, Activity, Users, Upload } from 'lucide-react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuthStore } from '@/stores/useAuthStore';
 import type { UserRole } from '@/types';
 
 const navItems: { key: string; path: string; label: string; icon: typeof Map; roles: UserRole[] }[] = [
   { key: 'dashboard', path: '/', label: '3D可视化', icon: Map, roles: ['advertiser', 'operator', 'regulator'] },
+  { key: 'upload', path: '/approval?tab=upload', label: '素材提交', icon: Upload, roles: ['advertiser'] },
   { key: 'approval', path: '/approval', label: '审批中心', icon: FileCheck, roles: ['operator', 'regulator'] },
   { key: 'workorders', path: '/workorders', label: '工单中心', icon: ClipboardList, roles: ['operator'] },
   { key: 'contracts', path: '/contracts', label: '合同管理', icon: FileSignature, roles: ['advertiser', 'operator', 'regulator'] },
@@ -35,7 +36,11 @@ export default function PageShell({ title, subtitle, children }: { title: string
         <div className="flex-1 flex flex-col gap-2 w-full px-2">
           {availableNav.map((nav) => {
             const Icon = nav.icon;
-            const active = location.pathname === nav.path || (nav.path === '/' && location.pathname === '/');
+            const active = nav.path === '/'
+              ? location.pathname === '/'
+              : nav.key === 'upload'
+                ? location.pathname === '/approval' && location.search.includes('tab=upload')
+                : location.pathname === nav.path;
             return (
               <button
                 key={nav.key}

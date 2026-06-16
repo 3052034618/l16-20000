@@ -4,7 +4,7 @@ import {
   Map, Layers, Eye, EyeOff, Navigation, Zap,
   FileCheck, ClipboardList, FileSignature, AlertOctagon,
   BarChart2, Users, LogOut, ChevronRight, Bell, Search,
-  Filter, Radio, Activity, ThermometerSun, PlayCircle, Camera,
+  Filter, Radio, Activity, ThermometerSun, PlayCircle, Camera, Upload,
 } from 'lucide-react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import Scene3D from '@/components/three/Scene3D';
@@ -17,13 +17,14 @@ import { useContentStore } from '@/stores/useContentStore';
 import { useContractStore } from '@/stores/useContractStore';
 import type { SceneView, UserRole } from '@/types';
 
-const navItems: { key: string; label: string; icon: typeof Map; roles: UserRole[] }[] = [
-  { key: 'dashboard', label: '3D可视化', icon: Map, roles: ['advertiser', 'operator', 'regulator'] },
-  { key: 'approval', label: '审批中心', icon: FileCheck, roles: ['operator', 'regulator'] },
-  { key: 'workorders', label: '工单中心', icon: ClipboardList, roles: ['operator'] },
-  { key: 'contracts', label: '合同管理', icon: FileSignature, roles: ['advertiser', 'operator', 'regulator'] },
-  { key: 'monitor', label: '监管预警', icon: AlertOctagon, roles: ['regulator'] },
-  { key: 'reports', label: '数据报表', icon: BarChart2, roles: ['advertiser', 'operator', 'regulator'] },
+const navItems: { key: string; label: string; path: string; icon: typeof Map; roles: UserRole[] }[] = [
+  { key: 'dashboard', label: '3D可视化', path: '/', icon: Map, roles: ['advertiser', 'operator', 'regulator'] },
+  { key: 'upload', label: '素材提交', path: '/approval?tab=upload', icon: Upload, roles: ['advertiser'] },
+  { key: 'approval', label: '审批中心', path: '/approval', icon: FileCheck, roles: ['operator', 'regulator'] },
+  { key: 'workorders', label: '工单中心', path: '/workorders', icon: ClipboardList, roles: ['operator'] },
+  { key: 'contracts', label: '合同管理', path: '/contracts', icon: FileSignature, roles: ['advertiser', 'operator', 'regulator'] },
+  { key: 'monitor', label: '监管预警', path: '/monitor', icon: AlertOctagon, roles: ['regulator'] },
+  { key: 'reports', label: '数据报表', path: '/reports', icon: BarChart2, roles: ['advertiser', 'operator', 'regulator'] },
 ];
 
 const viewOptions: { key: SceneView; label: string }[] = [
@@ -43,7 +44,7 @@ export default function Dashboard3D() {
           labelsVisible, toggleLabels, cruiseMode, toggleCruise, cruiseSpeed, setCruiseSpeed } = useSceneStore();
   const { workOrders } = useWorkOrderStore();
   const { contents } = useContentStore();
-  const { checkExpirations } = useContractStore();
+  const { contracts, checkExpirations, isContractExpired } = useContractStore();
 
   const [search, setSearch] = useState('');
   const [alertsVisible, setAlertsVisible] = useState(true);
@@ -62,16 +63,18 @@ export default function Dashboard3D() {
   }, [billboards, search]);
 
   const stats = useMemo(() => {
-    const online = billboards.filter((b) => b.status === 'online').length;
+    const activeBBs = billboards.filter(b => !isContractExpired(b.id));
+    const online = activeBBs.filter((b) => b.status === 'online').length;
     const fault = billboards.filter((b) => b.status === 'fault').length;
+    const expiredStopped = billboards.filter(b => isContractExpired(b.id) && b.status === 'online').length;
     const pendingReview = contents.filter((c) => c.status === 'pending' || c.status === 'approved_first').length;
     const pendingOrders = workOrders.filter((w) => w.status !== 'completed').length;
-    const totalPed = billboards.reduce((a, b) => a + b.realtimePedestrians, 0);
-    const daily = billboards.reduce((a, b) => a + b.dailyPlayCount, 0);
+    const totalPed = activeBBs.reduce((a, b) => a + b.realtimePedestrians, 0);
+    const daily = activeBBs.reduce((a, b) => a + b.dailyPlayCount, 0);
     const { needRenewal, expired } = checkExpirations();
-    return { online, fault, total: billboards.length, pendingReview, pendingOrders, totalPed, daily,
+    return { online, fault, total: billboards.length, expiredStopped, pendingReview, pendingOrders, totalPed, daily,
              needRenewal: needRenewal.length, expired: expired.length };
-  }, [billboards, contents, workOrders, checkExpirations]);
+  }, [billboards, contents, workOrders, checkExpirations, isContractExpired]);
 
   const alertItems = useMemo(() => {
     const items: { type: 'error' | 'warn' | 'info'; msg: string }[] = [];
@@ -94,9 +97,9 @@ export default function Dashboard3D() {
 
   const availableNav = navItems.filter((n) => n.roles.includes(currentUser.role));
 
-  const handleNav = (key: string) => {
-    if (key === 'dashboard') { /* 留在这里 */ }
-    else navigate('/' + key);
+  const handleNav = (key: string, path: string) => {
+    if (key === 'dashboard') { /* stay */ }
+    else navigate(path);
   };
 
   return (
@@ -111,13 +114,15 @@ export default function Dashboard3D() {
         <div className="flex-1 flex flex-col gap-2 w-full px-2">
           {availableNav.map((nav) => {
             const Icon = nav.icon;
-            const active = location.pathname === '/' && nav.key === 'dashboard'
-              ? true
-              : location.pathname.startsWith('/' + nav.key);
+            const active = nav.key === 'dashboard'
+              ? location.pathname === '/'
+              : nav.key === 'upload'
+                ? location.pathname === '/approval' && location.search.includes('tab=upload')
+                : location.pathname.startsWith('/' + nav.key);
             return (
               <button
                 key={nav.key}
-                onClick={() => handleNav(nav.key)}
+                onClick={() => handleNav(nav.key, nav.path)}
                 className={`group relative w-full py-3 rounded-xl flex flex-col items-center gap-1 transition-all
                   ${active
                     ? 'bg-tech-cyan/15 border border-tech-cyan/40 shadow-glow-cyan text-tech-cyan'
@@ -310,10 +315,11 @@ export default function Dashboard3D() {
                 <Layers className="w-3.5 h-3.5" />
                 广告牌总览
               </div>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-4 gap-2">
                 <MiniStat label="总数" value={stats.total} color="text-white" />
                 <MiniStat label="在线" value={stats.online} color="text-data-green" />
                 <MiniStat label="故障" value={stats.fault} color="text-alert-red" />
+                <MiniStat label="停播" value={stats.expiredStopped} color="text-warn-orange" />
               </div>
               <div className="mt-2.5 h-1 rounded-full bg-space-3 overflow-hidden flex">
                 <div className="h-full bg-data-green" style={{ width: `${(stats.online / stats.total) * 100}%` }} />
@@ -344,7 +350,9 @@ export default function Dashboard3D() {
               <ChevronRight className="w-4 h-4 text-gray-500" />
             </div>
             <div className="max-h-44 overflow-y-auto p-1.5 space-y-1">
-              {billboards.slice(0, 12).map((b) => (
+              {billboards.slice(0, 12).map((b) => {
+                const expired = isContractExpired(b.id) && b.status === 'online';
+                return (
                 <button
                   key={b.id}
                   onClick={() => setSelectedBillboard(b.id)}
@@ -352,13 +360,18 @@ export default function Dashboard3D() {
                     ${selectedBillboardId === b.id ? 'bg-tech-cyan/15 border border-tech-cyan/30' : 'hover:bg-white/5 border border-transparent'}`}
                 >
                   <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${
-                    b.status === 'online' ? 'bg-data-green' : b.status === 'fault' ? 'bg-alert-red animate-pulse' : 'bg-gray-500'
+                    expired ? 'bg-warn-orange animate-blink-orange' : b.status === 'online' ? 'bg-data-green' : b.status === 'fault' ? 'bg-alert-red animate-pulse' : 'bg-gray-500'
                   }`} />
                   <span className="font-mono text-[10px] text-tech-cyan/90 flex-shrink-0">{b.code}</span>
                   <span className="text-xs text-white/90 truncate flex-1">{b.name}</span>
-                  <span className="text-[10px] font-mono text-gray-500 flex-shrink-0">{b.dailyPlayCount}</span>
+                  {expired ? (
+                    <span className="text-[10px] font-mono text-warn-orange flex-shrink-0">停播</span>
+                  ) : (
+                    <span className="text-[10px] font-mono text-gray-500 flex-shrink-0">{b.dailyPlayCount}</span>
+                  )}
                 </button>
-              ))}
+                );
+              })}
             </div>
           </div>
 

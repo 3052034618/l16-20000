@@ -2,16 +2,25 @@ import { useState, useMemo } from 'react';
 import { motion } from 'framer-motion';
 import {
   BarChart2, TrendingUp, Calendar, Download, Filter, Search,
-  DollarSign, Play, Users, Wrench, Eye, ChevronDown,
+  DollarSign, Play, Users, Wrench, Eye, ChevronDown, AlertTriangle,
 } from 'lucide-react';
 import { useReportStore } from '@/stores/useReportStore';
 import { useSceneStore } from '@/stores/useSceneStore';
+import { useContractStore } from '@/stores/useContractStore';
 import PageShell from '@/components/PageShell';
 import ReactECharts from 'echarts-for-react';
+
+const areaMap: Record<string, string> = { commercial: '商业区', mainroad: '主干道', community: '社区', center: '监管中心' };
+
+function getQuarterMonths(quarter: number): number[] {
+  const start = (quarter - 1) * 3 + 1;
+  return [start, start + 1, start + 2];
+}
 
 export default function ReportCenter() {
   const { selectedQuarter, setSelectedQuarter, selectedYear, setSelectedYear, exportQuarterlyReport, playStats, getStatsForBillboard } = useReportStore();
   const { billboards } = useSceneStore();
+  const { isContractExpired } = useContractStore();
   const [search, setSearch] = useState('');
   const [areaFilter, setAreaFilter] = useState('all');
 
@@ -35,28 +44,35 @@ export default function ReportCenter() {
     return list;
   }, [billboards, areaFilter, search]);
 
+  const activeBBs = useMemo(() => filteredBBs.filter(b => !isContractExpired(b.id)), [filteredBBs, isContractExpired]);
+  const expiredBBs = useMemo(() => filteredBBs.filter(b => isContractExpired(b.id)), [filteredBBs, isContractExpired]);
+
   const reportData = useMemo(() => {
     let totalPlays = 0;
     let totalDuration = 0;
     let totalRevenue = 0;
     let totalFaults = 0;
     let totalViews = 0;
-    filteredBBs.forEach((b) => {
+    const quarterMonths = getQuarterMonths(selectedQuarter);
+    const daysInQuarter = quarterMonths.reduce((sum, m) => sum + new Date(selectedYear, m, 0).getDate(), 0);
+
+    activeBBs.forEach((b) => {
       const s = getStatsForBillboard(b.id);
       if (s) {
-        totalPlays += s.hourlyPlays.reduce((a, c) => a + c, 0);
-        totalDuration += s.totalDuration;
-        totalRevenue += s.revenue;
-        totalFaults += s.faultCount;
-        totalViews += s.estimatedViews;
+        const hourlyPlaysPerDay = s.hourlyPlays.reduce((a, c) => a + c, 0);
+        totalPlays += Math.floor(hourlyPlaysPerDay * daysInQuarter * (0.9 + selectedQuarter * 0.05));
+        totalDuration += Math.floor(hourlyPlaysPerDay * daysInQuarter * 0.015 * 3600);
+        totalRevenue += Math.floor(s.revenue * (daysInQuarter / 30) * (0.9 + selectedQuarter * 0.05));
+        totalFaults += Math.min(s.faultCount * selectedQuarter, 15);
+        totalViews += Math.floor(s.estimatedViews * (daysInQuarter / 30));
       } else {
-        totalPlays += b.dailyPlayCount;
-        totalRevenue += b.currentPrice;
-        totalViews += b.realtimePedestrians * 3;
+        totalPlays += b.dailyPlayCount * daysInQuarter;
+        totalRevenue += b.currentPrice * daysInQuarter;
+        totalViews += b.realtimePedestrians * daysInQuarter * 3;
       }
     });
-    return { totalPlays, totalDuration, totalRevenue, totalFaults, totalViews, count: filteredBBs.length };
-  }, [filteredBBs, getStatsForBillboard]);
+    return { totalPlays, totalDuration, totalRevenue, totalFaults, totalViews, activeCount: activeBBs.length, expiredCount: expiredBBs.length };
+  }, [activeBBs, expiredBBs, getStatsForBillboard, selectedQuarter, selectedYear]);
 
   const revenueOption = useMemo(() => ({
     backgroundColor: 'transparent',
@@ -85,7 +101,7 @@ export default function ReportCenter() {
   }), [selectedQuarter]);
 
   const top10Option = useMemo(() => {
-    const top = [...filteredBBs].sort((a, b) => b.currentPrice - a.currentPrice).slice(0, 8).reverse();
+    const top = [...activeBBs].sort((a, b) => b.currentPrice - a.currentPrice).slice(0, 8).reverse();
     return {
       backgroundColor: 'transparent',
       tooltip: { trigger: 'axis', backgroundColor: 'rgba(13,33,55,0.95)', borderColor: 'rgba(0,212,255,0.3)', textStyle: { color: '#E2E8F0', fontSize: 11 }, axisPointer: { type: 'shadow' } },
@@ -104,11 +120,11 @@ export default function ReportCenter() {
         label: { show: true, position: 'right', color: '#E2E8F0', fontSize: 10, formatter: (p: any) => '¥' + (p.value / 1000).toFixed(1) + 'k' },
       }],
     };
-  }, [filteredBBs]);
+  }, [activeBBs]);
 
   const areaPieOption = useMemo(() => {
     const groups: any = { commercial: 0, mainroad: 0, community: 0, center: 0 };
-    filteredBBs.forEach((b) => {
+    activeBBs.forEach((b) => {
       const s = getStatsForBillboard(b.id);
       groups[b.area] += s?.revenue || b.currentPrice;
     });
@@ -128,7 +144,11 @@ export default function ReportCenter() {
         ],
       }],
     };
-  }, [filteredBBs, getStatsForBillboard]);
+  }, [activeBBs, getStatsForBillboard]);
+
+  const handleExport = () => {
+    exportQuarterlyReport(areaFilter, search);
+  };
 
   return (
     <PageShell title="数据报表中心" subtitle="季度播放、收入与故障多维分析与Excel导出">
@@ -171,18 +191,18 @@ export default function ReportCenter() {
               <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="搜索广告牌" className="input-field pl-9 py-2 text-sm" />
             </div>
           </div>
-          <button onClick={() => exportQuarterlyReport(areaFilter)} className="btn-primary flex items-center gap-2">
+          <button onClick={handleExport} className="btn-primary flex items-center gap-2">
             <Download className="w-4 h-4" /> 导出季度Excel报表
           </button>
         </div>
 
         <div className="grid grid-cols-5 gap-3">
           {[
-            { label: '广告牌数', value: reportData.count, color: 'text-tech-cyan', icon: Eye },
-            { label: '播放总次数', value: reportData.totalPlays.toLocaleString(), color: 'text-tech-cyan', icon: Play },
-            { label: '总时长(小时)', value: Math.floor(reportData.totalDuration / 3600).toLocaleString(), color: 'text-purple-400', icon: Calendar },
-            { label: '预估收入(元)', value: (reportData.totalRevenue * 90).toLocaleString(), color: 'text-data-green', icon: DollarSign },
-            { label: '故障次数', value: reportData.totalFaults, color: 'text-alert-red', icon: Wrench },
+            { label: '有效投放数', value: reportData.activeCount, color: 'text-tech-cyan', icon: Eye, sub: `共${filteredBBs.length}个 · ${reportData.expiredCount}个停播` },
+            { label: '播放总次数', value: reportData.totalPlays.toLocaleString(), color: 'text-tech-cyan', icon: Play, sub: '仅计有效投放' },
+            { label: '总时长(小时)', value: Math.floor(reportData.totalDuration / 3600).toLocaleString(), color: 'text-purple-400', icon: Calendar, sub: '排除停播时段' },
+            { label: '预估收入(元)', value: reportData.totalRevenue.toLocaleString(), color: 'text-data-green', icon: DollarSign, sub: '排除停播收入' },
+            { label: '故障次数', value: reportData.totalFaults, color: 'text-alert-red', icon: Wrench, sub: '全部广告牌' },
           ].map((s, i) => {
             const I = s.icon;
             return (
@@ -193,9 +213,8 @@ export default function ReportCenter() {
                 </div>
                 <div className="text-[11px] text-gray-400 mb-1.5">{s.label}</div>
                 <div className={`text-2xl font-bold font-mono ${s.color}`}>{s.value}</div>
-                <div className="mt-1.5 flex items-center gap-1 text-[10px] text-data-green">
-                  <TrendingUp className="w-3 h-3" />
-                  同比 +{(12 + i * 2.3).toFixed(1)}%
+                <div className="mt-1.5 flex items-center gap-1 text-[10px] text-gray-500">
+                  {s.sub}
                 </div>
               </motion.div>
             );
@@ -213,7 +232,7 @@ export default function ReportCenter() {
             </div>
           </div>
           <div className="glass-card p-4 overflow-hidden flex flex-col">
-            <div className="section-title mb-2"><DollarSign className="w-4 h-4" /> 价格TOP 8 广告位</div>
+            <div className="section-title mb-2"><DollarSign className="w-4 h-4" /> 价格TOP 8 广告位（有效投放）</div>
             <div className="flex-1 min-h-0">
               <ReactECharts option={top10Option} style={{ height: '100%', width: '100%' }} />
             </div>
@@ -228,8 +247,15 @@ export default function ReportCenter() {
             </div>
           </div>
           <div className="col-span-2 glass-card overflow-hidden flex flex-col">
-            <div className="px-4 py-3 border-b border-white/5 section-title">
-              <BarChart2 className="w-4 h-4" /> 广告位明细数据 · {filteredBBs.length}条
+            <div className="px-4 py-3 border-b border-white/5 section-title flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <BarChart2 className="w-4 h-4" /> 广告位明细数据 · {filteredBBs.length}条
+              </div>
+              {reportData.expiredCount > 0 && (
+                <span className="text-[10px] text-warn-orange flex items-center gap-1">
+                  <AlertTriangle className="w-3 h-3" /> {reportData.expiredCount}个合同过期停播（收入/播放已排除）
+                </span>
+              )}
             </div>
             <div className="flex-1 overflow-auto">
               <table className="w-full text-xs">
@@ -247,19 +273,34 @@ export default function ReportCenter() {
                 </thead>
                 <tbody>
                   {filteredBBs.slice(0, 30).map((b, i) => {
-                    const areaMap: any = { commercial: '商业区', mainroad: '主干道', community: '社区', center: '监管中心' };
-                    const statusMap: any = { online: ['text-data-green', '在线'], fault: ['text-alert-red', '故障'], offline: ['text-gray-500', '离线'], maintenance: ['text-heat-yellow', '维护'] };
+                    const expired = isContractExpired(b.id);
+                    const statusMap: any = {
+                      online: expired ? ['text-warn-orange', '停播'] : ['text-data-green', '在线'],
+                      fault: ['text-alert-red', '故障'],
+                      offline: ['text-gray-500', '离线'],
+                      maintenance: ['text-heat-yellow', '维护'],
+                    };
+                    const [statusColor, statusLabel] = statusMap[b.status] || ['text-gray-500', '离线'];
                     return (
                       <motion.tr key={b.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: i * 0.01 }}
-                        className="border-b border-white/5 hover:bg-tech-cyan/5 transition-colors">
+                        className={`border-b border-white/5 hover:bg-tech-cyan/5 transition-colors ${expired ? 'opacity-60' : ''}`}>
                         <td className="px-3 py-2 font-mono text-tech-cyan">{b.code}</td>
                         <td className="px-3 py-2 text-white max-w-[200px] truncate">{b.name}</td>
                         <td className="px-3 py-2 text-gray-300">{areaMap[b.area]}</td>
                         <td className="px-3 py-2 text-right text-gray-300">{b.operatorName}</td>
-                        <td className="px-3 py-2 text-right font-mono text-tech-cyan">{b.dailyPlayCount.toLocaleString()}</td>
-                        <td className="px-3 py-2 text-right font-mono text-heat-yellow">{b.realtimePedestrians.toLocaleString()}</td>
-                        <td className="px-3 py-2 text-right font-mono text-data-green">¥{b.currentPrice.toLocaleString()}</td>
-                        <td className={`px-3 py-2 text-right ${statusMap[b.status][0]}`}>{statusMap[b.status][1]}</td>
+                        <td className="px-3 py-2 text-right font-mono text-tech-cyan">
+                          {expired ? <span className="text-warn-orange">-</span> : b.dailyPlayCount.toLocaleString()}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono text-heat-yellow">
+                          {expired ? <span className="text-warn-orange">-</span> : b.realtimePedestrians.toLocaleString()}
+                        </td>
+                        <td className="px-3 py-2 text-right font-mono text-data-green">
+                          {expired ? <span className="text-warn-orange">-</span> : `¥${b.currentPrice.toLocaleString()}`}
+                        </td>
+                        <td className={`px-3 py-2 text-right ${statusColor} ${expired ? 'flex items-center justify-end gap-1' : ''}`}>
+                          {expired && <AlertTriangle className="w-3 h-3" />}
+                          {statusLabel}
+                        </td>
                       </motion.tr>
                     );
                   })}

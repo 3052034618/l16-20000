@@ -14,6 +14,7 @@ interface SceneState {
   hoveredBillboardId: string | null;
   cruiseMode: boolean;
   cruiseSpeed: number;
+  autoWorkOrderCreated: Set<string>;
   setCurrentView: (view: SceneView) => void;
   setSelectedBillboard: (id: string | null) => void;
   setHoveredBillboard: (id: string | null) => void;
@@ -23,6 +24,7 @@ interface SceneState {
   toggleCruise: () => void;
   setCruiseSpeed: (speed: number) => void;
   updateRealTimeData: () => void;
+  markAutoWorkOrderCreated: (billboardId: string) => void;
 }
 
 export const useSceneStore = create<SceneState>((set, get) => ({
@@ -36,6 +38,7 @@ export const useSceneStore = create<SceneState>((set, get) => ({
   hoveredBillboardId: null,
   cruiseMode: false,
   cruiseSpeed: 1,
+  autoWorkOrderCreated: new Set<string>(),
 
   setCurrentView: (view) => set({ currentView: view }),
   setSelectedBillboard: (id) => set({ selectedBillboardId: id }),
@@ -45,9 +48,15 @@ export const useSceneStore = create<SceneState>((set, get) => ({
   toggleLabels: () => set(s => ({ labelsVisible: !s.labelsVisible })),
   toggleCruise: () => set(s => ({ cruiseMode: !s.cruiseMode })),
   setCruiseSpeed: (speed) => set({ cruiseSpeed: speed }),
+  markAutoWorkOrderCreated: (billboardId) => {
+    const s = get().autoWorkOrderCreated;
+    const next = new Set(s);
+    next.add(billboardId);
+    set({ autoWorkOrderCreated: next });
+  },
 
   updateRealTimeData: () => {
-    const { billboards } = get();
+    const { billboards, autoWorkOrderCreated } = get();
     const updated = billboards.map(b => {
       const delta = (Math.random() - 0.5) * 0.15;
       const newPriceLevel = Math.max(1, Math.min(5, b.priceLevel + delta)) as 1 | 2 | 3 | 4 | 5;
@@ -61,5 +70,23 @@ export const useSceneStore = create<SceneState>((set, get) => ({
       };
     });
     set({ billboards: updated });
+
+    updated.filter(b => b.status === 'fault' && !autoWorkOrderCreated.has(b.id)).forEach(b => {
+      import('./useWorkOrderStore').then(({ useWorkOrderStore }) => {
+        const ws = useWorkOrderStore.getState();
+        const existing = ws.workOrders.find(w => w.billboardId === b.id && w.type === 'repair' && w.status !== 'completed' && w.status !== 'cancelled');
+        if (!existing) {
+          const orderId = ws.createRepairOrder(
+            b.id,
+            b.name,
+            `${b.name} 故障维修`,
+            `系统自动检测：设备心跳检测失败超过30分钟，自动生成维修工单并推荐最近维护人员`,
+            'urgent',
+          );
+          ws.assignOrder(orderId, 'tech-1', '赵维修');
+          get().markAutoWorkOrderCreated(b.id);
+        }
+      });
+    });
   },
 }));
